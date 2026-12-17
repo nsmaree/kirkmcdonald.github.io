@@ -34,6 +34,8 @@ export function formatSettings(excludeTitle, overrideTab, targets) {
         settings += "title=" + encodeURIComponent(document.title) + "&"
     }
     settings += "data=" + currentMod() + "&"
+    if (spec.qualityCap > 2) settings += "qc=" + spec.qualityCap + "&"
+    if (spec.physicalBeacons != null) settings += "pb=" + spec.physicalBeacons + "&"
     let tab = currentTab
     if (overrideTab) {
         tab = overrideTab

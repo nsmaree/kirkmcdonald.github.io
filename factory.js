@@ -534,7 +534,7 @@ class FactorySpecification {
         if (m === undefined) {
             return one
         }
-        return this.getModuleSpec(recipe).prodEffect(this)
+        return m.prodEffect(this).mul(one.sub(m.qualityChance()))
     }
     setDefaultModule(module) {
         for (let [recipe, moduleSpec] of this.spec) {

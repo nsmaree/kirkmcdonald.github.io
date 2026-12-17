@@ -18,7 +18,7 @@ import { formatSettings } from "./fragment.js"
 import { getRecipeGroups, topoSort } from "./groups.js"
 import { Icon } from "./icon.js"
 import { useLegacyCalculation } from "./init.js"
-import { moduleRows, moduleDropdown } from "./module.js"
+import { beaconWatts, moduleRows, moduleDropdown } from "./module.js"
 import { Rational, zero, one } from "./rational.js"
 
 let powerSuffixes = ["\u00A0W", "kW", "MW", "GW", "TW", "PW"]
@@ -152,11 +152,7 @@ class ModuleInput {
             let recalc = this.cell.moduleSpec.setModule(i, this.module)
             anyRecalc = anyRecalc || recalc
         }
-        if (anyRecalc || spec.isFactoryTarget(this.cell.moduleSpec.recipe)) {
-            spec.updateSolution()
-        } else {
-            spec.display()
-        }
+        spec.updateSolution()
     }
     setData(slot, m) {
         this.cell = slot
@@ -219,11 +215,7 @@ class BeaconInput {
         for (let index of toUpdate) {
             this.cell.row.moduleSpec.setBeaconModule(this.module, index)
         }
-        if (spec.isFactoryTarget(this.cell.row.moduleSpec.recipe)) {
-            spec.updateSolution()
-        } else {
-            spec.display()
-        }
+        spec.updateSolution()
     }
 }
 
@@ -557,11 +549,7 @@ export function displayItems(spec, totals) {
                 .on("change", function (event, d) {
                     let count = Rational.from_string(event.target.value)
                     d.moduleSpec.setBeaconCount(count)
-                    if (spec.isFactoryTarget(d.recipe)) {
-                        spec.updateSolution()
-                    } else {
-                        spec.display()
-                    }
+                    spec.updateSolution()
                 })
 
             // cell 11: fuel icon
@@ -759,10 +747,98 @@ export function displayItems(spec, totals) {
         .append("tt")
             .text(d => d.percent)
 
+    totalPower = renderMall(spec, totals, totalPower)
     let footerRow = table.select("tfoot tr")
     footerRow.select("td.power-label")
         .attr("colspan", totalCols - 3)
     footerRow.select("tt")
         .text(d => alignPower(totalPower))
     table.select("tfoot").raise()
+}
+
+
+// Per-minute expectations for normal inputs. Each further upgrade has a 10% chance.
+function renderMall(spec, totals, machines) {
+    const root = document.querySelector("#totals")
+    let panel = document.getElementById("mall-summary")
+    if (!panel) {
+        panel = document.createElement("section")
+        panel.id = "mall-summary"
+        panel.style.cssText = "margin:1em 0;line-height:1.6;max-width:75em"
+        root.before(panel)
+    }
+    const open = panel.querySelector("details")?.open ?? true
+    panel.replaceChildren()
+    function add(parent, tag, text) {
+        const el = document.createElement(tag)
+        el.textContent = text
+        parent.append(el)
+        return el
+    }
+    const rows = []
+    let estimate = 0, minimum = 0
+    for (const [recipe, rate] of totals.rates) {
+        const m = spec.spec.get(recipe)
+        if (!m || !m.modules.length || rate.isZero()) continue
+        const n = Math.max(0,m.beaconCount.toFloat())
+        estimate += Math.ceil(n * spec.getCount(recipe,rate).ceil().toFloat())
+        minimum = Math.max(minimum, Math.ceil(n))
+        if (!m.modules.some(x => x?.category === "quality")) continue
+        if (recipe.products.length !== 1 || recipe.products[0].item.phase !== "solid") {
+            rows.push([recipe.name, "Excluded"])
+            continue
+        }
+        const item = recipe.products[0].item
+        const normal = recipe.gives(item).mul(rate).toFloat()*60
+        const q = m.qualityChance().toFloat()
+        const gross = normal/(1-q)
+        const fmt = x => x === 0 ? "0" : x < .001 ? "<0.001" : x.toFixed(3)
+        const row = [item.name, q ? (100*q).toFixed(2)+"%" : "0% • speed",fmt(gross),fmt(normal)]
+        let remaining = gross*q
+        for (let tier=1;tier<=spec.qualityCap;tier++) {
+            row.push(fmt(remaining*(tier===spec.qualityCap ? 1 : .9)))
+            remaining *= .1
+        }
+        row.push(fmt(gross*q))
+        rows.push(row)
+    }
+    const count = spec.physicalBeacons ?? estimate
+    const power = Rational.from_floats(Math.round(count*beaconWatts),1)
+    const total = machines.add(power)
+    add(panel,"strong","Machines "+alignPower(machines)+"   +   Beacons "+alignPower(power)+"   =   "+alignPower(total))
+    const label = add(panel,"label","    Physical beacons ")
+    const input = add(label,"input","")
+    input.type = "number"
+    input.min = 0
+    input.style.width = "6em"
+    input.placeholder = String(estimate)
+    input.value = spec.physicalBeacons ?? ""
+    input.onchange = () => {
+        spec.physicalBeacons = input.value && input.validity.valid && Number.isSafeInteger(+input.value) ? +input.value : null
+        spec.display()
+    }
+    add(panel,"div","Blank estimates "+estimate+" without sharing. Enter the unique powered count for a shared layout. Each uses "+beaconWatts/1000+" kW.")
+    if (count < minimum) add(panel,"b","Count below configured coverage. Check the layout.")
+    if (spec.invalidQualityBeacon) add(panel,"div","Removed unsupported quality modules from beacons in the imported link.")
+    if (!rows.length) return total
+    const details = add(panel,"details","")
+    details.open = open
+    add(details,"summary","Robot mall • expected items per minute • "+rows.length+" recipes").style.cursor="pointer"
+    const cap = add(add(details,"label","Highest unlocked quality "),"select","")
+    const names = ["Normal","Uncommon","Rare","Epic","Legendary"]
+    for (let i=2;i<=4;i++) add(cap,"option",names[i]).value=i
+    cap.value=spec.qualityCap
+    cap.onchange = () => { spec.qualityCap=+cap.value; spec.display() }
+    add(details,"div","Normal inputs only. The factory keeps normal output and replaces all diverted items. Fluid and multi-output recipes excluded.")
+    const grid = add(details,"table","")
+    const head = ["Component","Upgrade","Gross",...names.slice(0,spec.qualityCap+1),"To mall"]
+    for (const values of [head,...rows]) {
+        const tr = add(grid,"tr","")
+        values.forEach((v,i) => {
+            const cell = add(tr,values===head?"th":"td",v)
+            cell.style.cssText = "padding:3px 10px;font-variant-numeric:tabular-nums;text-align:"+(i?"right":"left")
+            if (i===1 && v.startsWith("0%")) cell.style.color="#e99044"
+        })
+    }
+    return total
 }

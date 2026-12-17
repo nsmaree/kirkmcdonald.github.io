@@ -241,7 +241,7 @@ export function solve(spec, fullOutputs) {
         }
         // Apply prod bonus
         let prodEffect = spec.getProdEffect(recipe)
-        if (one.less(prodEffect)) {
+        if (!one.equal(prodEffect)) {
             for (let ing of recipe.products) {
                 let j = itemColumns.get(ing.item)
                 let n = A.index(i, j)

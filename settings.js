@@ -219,6 +219,12 @@ function renderModules(settings) {
                     module2 = getModule(beaconParts[1])
                     count = Rational.from_string(beaconParts[2])
                 }
+                if (module1?.category === "quality" || module2?.category === "quality") {
+                    spec.invalidQualityBeacon = true
+                    if (module1?.category === "quality") module1 = null
+                    if (module2?.category === "quality") module2 = null
+                    if (!module1 && !module2) count = zero
+                }
                 moduleSpec.setBeaconModule(module1, 0)
                 moduleSpec.setBeaconModule(module2, 1)
                 moduleSpec.setBeaconCount(count)
@@ -681,6 +687,10 @@ function renderDefaultBeacon(settings) {
         }
     }
     for (let i = 0; i < defaultBeacon.length; i++) {
+        if (defaultBeacon[i]?.category === "quality") {
+            spec.invalidQualityBeacon = true
+            defaultBeacon[i] = null
+        }
         spec.setDefaultBeacon(defaultBeacon[i], i)
     }
     spec.setDefaultBeaconCount(defaultCount)
@@ -850,6 +860,9 @@ function renderDebugCheckbox(settings) {
 }
 
 export function renderSettings(settings) {
+    spec.qualityCap = [2,3,4].includes(+settings.get("qc")) ? +settings.get("qc") : 2
+    spec.physicalBeacons = /^\d+$/.test(settings.get("pb")) ? +settings.get("pb") : null
+    spec.invalidQualityBeacon = false
     renderTitle(settings)
     renderIgnore(settings)
     renderRateOptions(settings)

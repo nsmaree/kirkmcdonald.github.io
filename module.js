@@ -53,7 +53,7 @@ class Module {
         return true
     }
     canBeacon() {
-        return this.productivity.isZero()
+        return this.category !== "quality" && this.productivity.isZero()
     }
     hasProdEffect() {
         return !this.productivity.isZero()
@@ -174,6 +174,18 @@ export class ModuleSpec {
     setBeaconCount(count) {
         this.beaconCount = count
     }
+    qualityChance() {
+        if (this.recipe.products.length !== 1 || this.recipe.products[0].item.phase !== "solid") return zero
+        const bonus = {"quality-module":100, "quality-module-2":200, "quality-module-3":250}
+        let points = this.modules.reduce((a,m) => a + (bonus[m?.key] || 0), 0)
+        if (!points) return zero
+        const penalty = {"speed-module":100, "speed-module-2":150, "speed-module-3":250}
+        const cost = list => list.reduce((a,m) => a + (penalty[m?.key] || 0), 0)
+        const n = this.beaconCount.toFloat()
+        const profile = beaconProfile?.[Math.min(Math.ceil(n),beaconProfile.length)-1]?.toFloat() ?? 1
+        points -= cost(this.modules) + cost(this.beaconModules)*n*beaconEffect.toFloat()*profile
+        return Rational.from_floats(Math.max(0, Math.round(points*100)), 1000000)
+    }
     speedEffect() {
         let speed = one
         for (let module of this.modules) {
@@ -249,7 +261,9 @@ export let shortModules = null
 let beaconProfile
 let beaconEffect
 
+export let beaconWatts = 0
 export function getModules(data, items) {
+    beaconWatts = Number(data.beacon.energy_usage) || 0
     let modules = new Map()
     for (let d of data.modules) {
         let item = items.get(d.item_key)
